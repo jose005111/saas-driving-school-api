@@ -96,3 +96,76 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Base de dados local (PostgreSQL 16)
+
+O Docker Compose usa as credenciais, o nome da base e a porta local definidos em `.env.dev`.
+Use os scripts abaixo para passar `.env.dev` ao Docker Compose; não é necessário criar um ficheiro `.env`.
+Inicie-o a partir da pasta `saas-driving-school-api`:
+
+```bash
+npm run db:up
+npm run db:status
+npm run migration:run
+```
+
+`db:up` espera pelo health check, que testa uma consulta SQL na base configurada.
+Para parar sem apagar os dados, use `npm run db:down`. O volume `pgdata` é
+preservado. Se já existia um volume criado com outro nome de base, o health
+check falhará; nesse caso, confirme a base existente antes de alterar ou
+remover o volume.
+
+## Fase 1: acesso à plataforma
+
+Configure `JWT_ACCESS_SECRET` com pelo menos 32 caracteres em `.env.dev`.
+Para criar o primeiro administrador da plataforma, defina também
+`PLATAFORMA_ADMIN_EMAIL` e `PLATAFORMA_ADMIN_SENHA` no mesmo ficheiro e execute:
+
+```bash
+npm run seed:plataforma
+```
+
+O seed é idempotente e usa `bcrypt`. A senha precisa de pelo menos 8 caracteres,
+uma maiúscula e um carácter especial. O login está em `POST /api/v1/auth/login`.
+O refresh token é enviado no cookie `rt` e deve ser enviado a
+`POST /api/v1/auth/refresh`.
+
+Para criar uma escola e utilizadores fictícios de exemplo em ambiente local,
+defina `SEED_EXEMPLO_SENHA` em `.env.dev` com a mesma política de senha e execute:
+
+```bash
+npm run seed
+```
+
+Para preencher as entidades operacionais com dados relacionados de demonstração,
+execute depois `npm run seed:entidades`. `npm run seed:all` executa as duas seeds
+na ordem correcta; `npm run db:reset` também as inclui. A seed complementar
+cria dados de formação, pessoas, frota, anexos, turmas, aulas, pagamentos,
+exames, documentos e notificações na escola `autoescola-exemplo`. Os PDFs de
+exemplo são guardados em `STORAGE_LOCAL_DIR` (por omissão `./storage-data`).
+Ambas as seeds são idempotentes e recusam execução em produção.
+
+O comando pode ser repetido sem recriar contas nem alterar senhas existentes.
+Cria a escola `autoescola-exemplo`, a filial `SEDE`, um utilizador da plataforma
+e estes acessos (todos usam `SEED_EXEMPLO_SENHA` na primeira execução):
+
+| Email | Tipo | Perfil |
+| --- | --- | --- |
+| `admin@plataforma.test` (ou `PLATAFORMA_ADMIN_EMAIL`) | Plataforma | — |
+| `admin@autoescola-exemplo.test` | Escola | Administrador |
+| `secretaria@autoescola-exemplo.test` | Escola | Secretaria |
+| `financeiro@autoescola-exemplo.test` | Escola | Financeiro |
+| `instrutor@autoescola-exemplo.test` | Escola | Instrutor |
+
+O utilizador da plataforma usa `PLATAFORMA_ADMIN_SENHA` quando definida (por
+omissão usa `SEED_EXEMPLO_SENHA`). A conta de plataforma não pertence a nenhuma
+escola e serve para aceder às rotas de administração da plataforma.
+
+As contas novas precisam trocar a senha no primeiro acesso. O seed de exemplo
+recusa execução com `NODE_ENV=production`.
+
+Os testes e2e da fase 1 criam e removem uma base PostgreSQL temporária:
+
+```bash
+npm run test:e2e -- --runInBand
+```

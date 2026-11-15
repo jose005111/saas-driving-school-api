@@ -2,6 +2,7 @@
 /dist
 /node_modules
 /build
+/storage-data
 
 # Logs
 logs
@@ -58,4 +59,7 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 
 # Docs
-docs
+docs!docs/
+docs/*
+!docs/DECISOES.md
+!docs/LACUNAS.md

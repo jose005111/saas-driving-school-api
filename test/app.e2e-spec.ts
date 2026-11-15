@@ -1,29 +1,30 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { Server } from 'node:http';
+import { SaudeController } from '../src/saude.controller';
+import { DataSource } from 'typeorm';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
-
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
+describe('Saúde (e2e)', () => {
+  let app: INestApplication;
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [SaudeController],
+      providers: [
+        {
+          provide: DataSource,
+          useValue: { query: jest.fn().mockResolvedValue([{ one: 1 }]) },
+        },
+      ],
     }).compile();
-
-    app = moduleFixture.createNestApplication();
+    app = module.createNestApplication();
+    app.setGlobalPrefix('api/v1');
     await app.init();
   });
-
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
-  });
-
-  afterEach(async () => {
-    await app.close();
+  afterAll(async () => app.close());
+  it('GET /api/v1/saude', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/saude')
+      .expect(200, { estado: 'ok', baseDados: 'ok' });
   });
 });

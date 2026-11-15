@@ -1,48 +1,55 @@
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { UnprocessableEntityException, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { AppModule } from './app.module';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { Logger } from 'nestjs-pino';
+import helmet from 'helmet';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
-  // 1. CORS
+async function bootstrap(): Promise<void> {
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  app.useLogger(app.get(Logger));
+  app.use(helmet());
+  const prefix = process.env.API_PREFIX ?? 'api/v1';
+  app.setGlobalPrefix(prefix);
   app.enableCors({
-    origin: '*',
-    methods: ['POST', 'GET', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'],
+    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+      .split(',')
+      .map((x) => x.trim()),
+    credentials: true,
   });
-
-  // 2. Prefixo global da API
-
-  app.setGlobalPrefix('api');
-
-  // 3. Validação Global
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      exceptionFactory: (errors) =>
+        new UnprocessableEntityException({
+          codigo: 'VALIDACAO',
+          message: 'Dados inválidos',
+          detalhes: {
+            campos: errors.flatMap((erro) =>
+              Object.values(erro.constraints ?? {}).map((mensagem) => ({
+                campo: erro.property,
+                mensagem,
+              })),
+            ),
+          },
+        }),
     }),
   );
-
-  // 4. Swagger
-  const config = new DocumentBuilder()
-    .setTitle('Saas Driving School API')
-    .setDescription(
-      'Documentar a minha API para o meu SaaS de escola de condução',
-    )
-    .setVersion('1.0')
-    .build();
-
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
-
-  // 5. Iniciar Servidor
-  const port = process.env.PORT || 3000;
-  await app.listen(port as any);
-
-  console.log(`API Listening on port ${port}`);
-  console.log(`Swagger run on ${await app.getUrl()}/api/docs`);
+  app.useGlobalFilters(new AllExceptionsFilter());
+  if (process.env.NODE_ENV !== 'production') {
+    const swagger = new DocumentBuilder()
+      .setTitle('Escolas de condução API')
+      .setVersion('1.0')
+      .build();
+    SwaggerModule.setup(
+      'api/docs',
+      app,
+      SwaggerModule.createDocument(app, swagger),
+    );
+  }
+  await app.listen(Number(process.env.PORT ?? 3000));
 }
-bootstrap();
+void bootstrap();

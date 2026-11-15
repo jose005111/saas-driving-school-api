@@ -1,44 +1,62 @@
-import z from 'zod';
+import { z } from 'zod';
 
-const envSchema = z.object({
-  // === Validação das variaveis da aplicação ===
-  NODE_ENV: z
-    .enum(['development', 'production', 'test'])
-    .default('development'),
-  PORT: z.coerce.number().default(3000),
-  CORS_ORIGINS: z.string().optional(),
-  API_KEY: z.string().min(16),
-  JWT_SECRET: z.string().min(32),
-  JWT_EXPIRE_IN: z.string().default('1d'),
+const schema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'production', 'test'])
+      .default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    API_PREFIX: z.string().default('api/v1'),
+    CORS_ORIGINS: z.string().default('http://localhost:5173'),
+    DATABASE_URL: z.string().optional(),
+    DATABASE_SSL: z.enum(['true', 'false']).default('false'),
+    DB_HOST: z.string().optional(),
+    DB_PORT: z.coerce.number().optional(),
+    DB_USERNAME: z.string().optional(),
+    DB_PASSWORD: z.string().optional(),
+    DB_NAME: z.string().optional(),
+    JWT_ACCESS_SECRET: z.string().min(32),
+    JWT_ACCESS_TTL: z.string().default('15m'),
+    REFRESH_TTL_DAYS: z.coerce.number().int().positive().default(14),
+    COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
+    STORAGE_ENDPOINT: z.string().optional(),
+    STORAGE_REGION: z.string().default('auto'),
+    STORAGE_BUCKET: z.string().default('escola-conducao'),
+    STORAGE_ACCESS_KEY: z.string().optional(),
+    STORAGE_SECRET_KEY: z.string().optional(),
+    STORAGE_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
+    STORAGE_LOCAL_DIR: z.string().optional(),
+    ANEXO_MAX_MB: z.coerce.number().positive().default(5),
+    PLATAFORMA_ADMIN_EMAIL: z.string().optional(),
+    PLATAFORMA_ADMIN_SENHA: z.string().optional(),
+    THROTTLE_LOGIN_LIMIT: z.coerce.number().int().positive().default(5),
+  })
+  .superRefine((value, context) => {
+    if (
+      !value.DATABASE_URL &&
+      !(
+        value.DB_HOST &&
+        value.DB_USERNAME &&
+        value.DB_PASSWORD &&
+        value.DB_NAME
+      )
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Defina DATABASE_URL ou as variáveis DB_*',
+        path: ['DATABASE_URL'],
+      });
+    }
+  });
 
-  // === Validação das variáveis do Banco  ===
-  DB_HOST: z.string(),
-  DB_PORT: z.coerce.number().default(5432),
-  DB_USERNAME: z.string(),
-  DB_PASSWORD: z.string(),
-  DB_NAME: z.string(),
-  DB_SSL: z.coerce.boolean().default(true).optional(),
-
-  // Variáveis de Armazenamento
-
-  // STORAGE_ENPOINT: z.string().url(),
-  // STORAGE_BUCKET: z.string(),
-  // STORAGE_ACCESS_KEY: z.string(),
-  // STORAGE_SECRET_KEY: z.string(),
-  // STORAGE_PUBLIC_URL: z.string().url(),
-});
-
-export type Env = z.infer<typeof envSchema>;
-
-export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
-  if (!result.success) {
-    const issues = result?.error?.issues
-      .map((i) => ` - ${i.path.join('.')}:     ${i.message}`)
-      .join('\n');
-
-    throw new Error(`Variáveis de ambiente com errros:\n ${issues} `);
-  }
-
-  return result?.data;
+export function validateEnv(raw: Record<string, unknown>) {
+  const result = schema.safeParse(raw);
+  if (!result.success)
+    throw new Error(
+      'Configuração inválida: ' +
+        result.error.issues
+          .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+          .join('; '),
+    );
+  return result.data;
 }

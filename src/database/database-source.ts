@@ -1,13 +1,17 @@
+import 'reflect-metadata';
 import { config } from 'dotenv';
-
-config({ path: '.env.dev' });
-import { databaseConfig } from '../config/index';
 import { DataSource } from 'typeorm';
-import { join } from 'path';
-
+import { join } from 'node:path';
+import databaseConfig from '../config/database.config';
+config({ path: '.env.dev' });
 export default new DataSource({
-  ...(databaseConfig() as object),
-  entities: [join(__dirname, '..', '**', '*.entity.{ts,js}')],
-  migrations: [join(__dirname, 'migrations', '*.{ts,js}')],
+  ...databaseConfig(),
+  entities: [
+    join(__dirname, '..', 'modules', '**', '*.entity.{ts,js}'),
+    join(__dirname, '..', 'modules', '**', '*.view.{ts,js}'),
+  ],
+  migrations: [
+    join(__dirname, '..', 'infra', 'database', 'migrations', '*.{ts,js}'),
+  ],
   migrationsTableName: 'migrations',
-} as any);
+});
