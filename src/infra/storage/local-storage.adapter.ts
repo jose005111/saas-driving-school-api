@@ -1,10 +1,21 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { StoragePort, StoragePutOptions, streamParaBuffer } from './storage.port';
+import {
+  StoragePort,
+  StoragePutOptions,
+  streamParaBuffer,
+} from './storage.port';
 
 @Injectable()
 export class LocalStorageAdapter implements StoragePort {
@@ -21,11 +32,17 @@ export class LocalStorageAdapter implements StoragePort {
     return destino;
   }
 
-  async put(key: string, body: Buffer | Readable, _opts: StoragePutOptions): Promise<void> {
+  async put(
+    key: string,
+    body: Buffer | Readable,
+    _opts: StoragePutOptions,
+  ): Promise<void> {
     const destino = this.caminho(key);
     await mkdir(dirname(destino), { recursive: true });
     const temporario = `${destino}.${randomUUID()}.tmp`;
-    const conteudo = Buffer.isBuffer(body) ? body : await streamParaBuffer(body);
+    const conteudo = Buffer.isBuffer(body)
+      ? body
+      : await streamParaBuffer(body);
     try {
       await writeFile(temporario, conteudo);
       await rename(temporario, destino);

@@ -27,10 +27,12 @@ export interface AvaliacaoRow {
   dataAvaliacao: string;
   nota: string | null;
   notaMaxima: string;
+  notaMinimaAprovacao: string | null;
+  notaMaximaEscola: string | null;
   resultado: string | null;
   observacoes: string | null;
 }
-const campos = `a.id,a.matricula_id AS "matriculaId",m.codigo AS "matriculaCodigo",m.estudante_id AS "estudanteId",e.nome_completo AS "estudanteNome",m.filial_id AS "filialId",a.aula_pratica_id AS "aulaPraticaId",a.modulo_id AS "moduloId",a.avaliador_id AS "avaliadorId",i.nome_completo AS "avaliadorNome",a.tipo,a.data_avaliacao AS "dataAvaliacao",a.nota,a.nota_maxima AS "notaMaxima",a.resultado,a.observacoes`;
+const campos = `a.id,a.matricula_id AS "matriculaId",m.codigo AS "matriculaCodigo",m.estudante_id AS "estudanteId",e.nome_completo AS "estudanteNome",m.filial_id AS "filialId",a.aula_pratica_id AS "aulaPraticaId",a.modulo_id AS "moduloId",a.avaliador_id AS "avaliadorId",i.nome_completo AS "avaliadorNome",a.tipo,a.data_avaliacao AS "dataAvaliacao",a.nota,a.nota_maxima AS "notaMaxima",(SELECT cfg.nota_minima_aprovacao FROM escola_configuracao cfg WHERE cfg.escola_id=a.escola_id) AS "notaMinimaAprovacao",(SELECT cfg.nota_maxima FROM escola_configuracao cfg WHERE cfg.escola_id=a.escola_id) AS "notaMaximaEscola",a.resultado,a.observacoes`;
 const joins = `FROM avaliacao a JOIN matricula m ON m.id=a.matricula_id AND m.escola_id=a.escola_id JOIN estudante e ON e.id=m.estudante_id AND e.escola_id=a.escola_id LEFT JOIN instrutor i ON i.id=a.avaliador_id AND i.escola_id=a.escola_id`;
 
 function validarData(valor: string) {
@@ -158,19 +160,37 @@ export class AvaliacoesService {
       if (!modulo.length)
         throw new NotFoundException('Módulo não encontrado neste currículo');
     }
-    const cfg = await m.query<{ notaMaxima: string }[]>(
-      `SELECT nota_maxima AS "notaMaxima" FROM escola_configuracao WHERE escola_id=$1`,
+    const cfg = await m.query<
+      { notaMaxima: string; notaMinimaAprovacao: string }[]
+    >(
+      `SELECT nota_maxima AS "notaMaxima",nota_minima_aprovacao AS "notaMinimaAprovacao" FROM escola_configuracao WHERE escola_id=$1`,
       [actor.escolaId],
     );
-    const maxima = dto.notaMaxima ?? Number(cfg[0]?.notaMaxima ?? 20);
-    if (dto.nota !== undefined && dto.nota > maxima)
+    if (!cfg.length)
+      throw new UnprocessableEntityException(
+        'Configure as notas da escola antes de registar avaliações',
+      );
+    const maxima = Number(cfg[0].notaMaxima);
+    if (dto.nota != null && dto.nota > maxima)
       throw new UnprocessableEntityException('Nota superior à nota máxima');
-    return maxima;
+    const resultado =
+      dto.nota == null
+        ? null
+        : Math.round(dto.nota * 100) >=
+            Math.round(Number(cfg[0].notaMinimaAprovacao) * 100)
+          ? 'APTO'
+          : 'NAO_APTO';
+    return { maxima, resultado };
   }
 
   async criar(dto: CriarAvaliacaoDto, actor: Actor, concessao?: Concessao) {
     return this.db.transaction(async (m) => {
-      const maxima = await this.referencias(m, dto, actor, concessao);
+      const { maxima, resultado } = await this.referencias(
+        m,
+        dto,
+        actor,
+        concessao,
+      );
       const rows = await m.query<{ id: string }[]>(
         `INSERT INTO avaliacao (escola_id,matricula_id,aula_pratica_id,modulo_id,avaliador_id,tipo,data_avaliacao,nota,nota_maxima,resultado,observacoes,criado_por) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
         [
@@ -183,7 +203,7 @@ export class AvaliacoesService {
           dto.dataAvaliacao,
           dto.nota ?? null,
           maxima,
-          dto.resultado ?? null,
+          resultado,
           dto.observacoes ?? null,
           actor.id,
         ],
@@ -209,12 +229,19 @@ export class AvaliacoesService {
         dataAvaliacao:
           dto.dataAvaliacao ?? String(atual.dataAvaliacao).slice(0, 10),
         nota:
-          dto.nota ?? (atual.nota === null ? undefined : Number(atual.nota)),
-        notaMaxima: dto.notaMaxima ?? Number(atual.notaMaxima),
-        resultado: dto.resultado ?? atual.resultado ?? undefined,
+          dto.nota === undefined
+            ? atual.nota === null
+              ? null
+              : Number(atual.nota)
+            : dto.nota,
         observacoes: dto.observacoes ?? atual.observacoes ?? undefined,
       };
-      const maxima = await this.referencias(m, dados, actor, concessao);
+      const { maxima, resultado } = await this.referencias(
+        m,
+        dados,
+        actor,
+        concessao,
+      );
       await m.query(
         `UPDATE avaliacao SET aula_pratica_id=$1,modulo_id=$2,avaliador_id=$3,tipo=$4,data_avaliacao=$5,nota=$6,nota_maxima=$7,resultado=$8,observacoes=$9,atualizado_em=now() WHERE id=$10 AND escola_id=$11`,
         [
@@ -225,7 +252,7 @@ export class AvaliacoesService {
           dados.dataAvaliacao,
           dados.nota ?? null,
           maxima,
-          dados.resultado ?? null,
+          resultado,
           dados.observacoes ?? null,
           id,
           actor.escolaId,

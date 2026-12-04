@@ -111,4 +111,113 @@ describe('Aulas', () => {
     expect(sql).toContain('m.estudante_id=$2');
     expect(params).toEqual(['escola', 'estudante']);
   });
+
+  it.each([
+    [8.99, 'NAO_APTO'],
+    [9, 'APTO'],
+  ])(
+    'usa a nota máxima e mínima configuradas para a avaliação com nota %s',
+    async (nota, resultado) => {
+      const query = jest.fn((sql: string) => {
+        if (sql.includes('FROM matricula WHERE id='))
+          return Promise.resolve([
+            { id: 'mat', filialId: 'filial', curriculoId: 'curriculo' },
+          ]);
+        if (sql.includes('FROM escola_configuracao'))
+          return Promise.resolve([
+            { notaMaxima: '15.00', notaMinimaAprovacao: '9.00' },
+          ]);
+        if (sql.includes('INSERT INTO avaliacao'))
+          return Promise.resolve([{ id: 'avaliacao' }]);
+        return Promise.resolve([]);
+      });
+      const manager = { query } as unknown as EntityManager;
+      const db = {
+        transaction: (fn: (m: EntityManager) => Promise<unknown>) =>
+          fn(manager),
+      } as unknown as DataSource;
+      const service = new AvaliacoesService(db);
+      await expect(
+        service.criar(
+          {
+            matriculaId: 'mat',
+            tipo: 'PROVA_INTERNA',
+            dataAvaliacao: '2026-11-15',
+            nota,
+          },
+          actor,
+        ),
+      ).resolves.toEqual({ id: 'avaliacao' });
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO avaliacao'),
+        [
+          'escola',
+          'mat',
+          null,
+          null,
+          null,
+          'PROVA_INTERNA',
+          '2026-11-15',
+          nota,
+          15,
+          resultado,
+          null,
+          'utilizador',
+        ],
+      );
+    },
+  );
+
+  it('retira o resultado quando a nota é apagada na edição', async () => {
+    const query = jest.fn((sql: string) => {
+      if (sql.includes('FROM avaliacao a JOIN matricula'))
+        return Promise.resolve([
+          {
+            id: 'avaliacao',
+            matriculaId: 'mat',
+            filialId: 'filial',
+            aulaPraticaId: null,
+            moduloId: null,
+            avaliadorId: null,
+            tipo: 'PROVA_INTERNA',
+            dataAvaliacao: '2026-11-15',
+            nota: '8.00',
+            notaMaxima: '10.00',
+            resultado: 'APTO',
+            observacoes: null,
+          },
+        ]);
+      if (sql.includes('FROM matricula WHERE id='))
+        return Promise.resolve([
+          { id: 'mat', filialId: 'filial', curriculoId: 'curriculo' },
+        ]);
+      if (sql.includes('FROM escola_configuracao'))
+        return Promise.resolve([
+          { notaMaxima: '20.00', notaMinimaAprovacao: '12.00' },
+        ]);
+      return Promise.resolve([]);
+    });
+    const manager = { query } as unknown as EntityManager;
+    const db = {
+      transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
+    } as unknown as DataSource;
+    const service = new AvaliacoesService(db);
+    await service.editar('avaliacao', { nota: null }, actor);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE avaliacao SET'),
+      [
+        null,
+        null,
+        null,
+        'PROVA_INTERNA',
+        '2026-11-15',
+        null,
+        20,
+        null,
+        null,
+        'avaliacao',
+        'escola',
+      ],
+    );
+  });
 });

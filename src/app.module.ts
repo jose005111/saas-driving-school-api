@@ -22,6 +22,8 @@ import { EstudantesModule } from './modules/estudantes/estudantes.module';
 import { MatriculasModule } from './modules/matriculas/matriculas.module';
 import { TurmasModule } from './modules/turmas/turmas.module';
 import { AulasModule } from './modules/aulas/aulas.module';
+import { ExamesModule } from './modules/exames/exames.module';
+import { FinanceiroModule } from './modules/financeiro/financeiro.module';
 import { FotosModule } from './modules/media/fotos.module';
 import { StorageModule } from './infra/storage/storage.module';
 import { randomUUID } from 'node:crypto';
@@ -49,6 +51,8 @@ import { RequestContextMiddleware } from './common/tenant/request-context.middle
     MatriculasModule,
     TurmasModule,
     AulasModule,
+    ExamesModule,
+    FinanceiroModule,
     FotosModule,
     StorageModule,
     LoggerModule.forRoot({

@@ -872,12 +872,31 @@ CREATE INDEX ix_avaliacao_matricula ON avaliacao (escola_id, matricula_id, data_
 
 -- Cobrança = valor a receber (prestação do pacote, taxa de exame, aula extra...).
 -- O estado de pagamento (PENDENTE/PARCIAL/PAGA/EM_ATRASO) é DERIVADO: ver vw_cobranca.
+CREATE TABLE servico_cobravel (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  escola_id      uuid NOT NULL REFERENCES escola(id),
+  codigo         varchar(30) NOT NULL,
+  nome           varchar(150) NOT NULL,
+  tipo           varchar(12) NOT NULL,
+  valor          numeric(14,2) NOT NULL,
+  ativo          boolean NOT NULL DEFAULT true,
+  cobrar_na_matricula boolean NOT NULL DEFAULT false,
+  criado_em      timestamptz NOT NULL DEFAULT now(),
+  atualizado_em  timestamptz NOT NULL DEFAULT now(),
+  eliminado_em   timestamptz,
+  CONSTRAINT ck_servico_cobravel_tipo CHECK (tipo IN ('TAXA_EXAME','AULA_EXTRA','MATERIAL','SEGUNDA_VIA','OUTRO')),
+  CONSTRAINT ck_servico_cobravel_valor CHECK (valor > 0)
+);
+CREATE UNIQUE INDEX ux_servico_cobravel_codigo ON servico_cobravel (escola_id, upper(codigo)) WHERE eliminado_em IS NULL;
+
 CREATE TABLE cobranca (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   escola_id        uuid          NOT NULL REFERENCES escola(id),
   filial_id        uuid          NOT NULL REFERENCES filial(id),
   estudante_id     uuid          NOT NULL REFERENCES estudante(id),
   matricula_id     uuid          REFERENCES matricula(id),
+  servico_id       uuid          REFERENCES servico_cobravel(id),
+  origem           varchar(10)   NOT NULL DEFAULT 'MANUAL',
   tipo             varchar(12)   NOT NULL,
   descricao        varchar(250)  NOT NULL,
   numero_prestacao smallint,
@@ -893,6 +912,7 @@ CREATE TABLE cobranca (
   atualizado_em    timestamptz   NOT NULL DEFAULT now(),
   CONSTRAINT ck_cobranca_tipo   CHECK (tipo IN ('PACOTE','TAXA_EXAME','AULA_EXTRA','MATERIAL','SEGUNDA_VIA','OUTRO')),
   CONSTRAINT ck_cobranca_estado CHECK (estado IN ('ABERTA','ANULADA')),
+  CONSTRAINT ck_cobranca_origem CHECK (origem IN ('MANUAL','MATRICULA','EXAME','PACOTE')),
   CONSTRAINT ck_cobranca_valor  CHECK (valor > 0),
   CONSTRAINT ck_cobranca_prestacao CHECK (
     (numero_prestacao IS NULL AND total_prestacoes IS NULL)
@@ -901,6 +921,8 @@ CREATE TABLE cobranca (
   CONSTRAINT ck_cobranca_anulacao CHECK (estado = 'ABERTA' OR anulada_em IS NOT NULL)
 );
 CREATE INDEX ix_cobranca_estudante   ON cobranca (escola_id, estudante_id);
+CREATE INDEX ix_cobranca_servico     ON cobranca (servico_id) WHERE servico_id IS NOT NULL;
+CREATE UNIQUE INDEX ux_cobranca_servico_matricula_automatico ON cobranca (matricula_id,servico_id) WHERE origem='MATRICULA' AND estado='ABERTA';
 CREATE INDEX ix_cobranca_matricula   ON cobranca (matricula_id) WHERE matricula_id IS NOT NULL;
 CREATE INDEX ix_cobranca_vencimento  ON cobranca (escola_id, data_vencimento) WHERE estado = 'ABERTA';
 
@@ -1373,6 +1395,8 @@ CREATE TRIGGER trg_aula_pratica_atualizado_em BEFORE UPDATE ON aula_pratica
   FOR EACH ROW EXECUTE FUNCTION trg_set_atualizado_em();
 CREATE TRIGGER trg_avaliacao_atualizado_em BEFORE UPDATE ON avaliacao
   FOR EACH ROW EXECUTE FUNCTION trg_set_atualizado_em();
+CREATE TRIGGER trg_servico_cobravel_atualizado_em BEFORE UPDATE ON servico_cobravel
+  FOR EACH ROW EXECUTE FUNCTION trg_set_atualizado_em();
 CREATE TRIGGER trg_cobranca_atualizado_em BEFORE UPDATE ON cobranca
   FOR EACH ROW EXECUTE FUNCTION trg_set_atualizado_em();
 CREATE TRIGGER trg_pagamento_atualizado_em BEFORE UPDATE ON pagamento
@@ -1484,8 +1508,10 @@ INSERT INTO permissao (codigo, modulo, descricao, sensivel) VALUES
   ('manutencao:ver', 'frota', 'Ver manutenções', false),
   ('manutencao:registar', 'frota', 'Registar manutenções', false),
   ('abastecimento:registar', 'frota', 'Registar abastecimentos', false),
+  ('servico:ver', 'financeiro', 'Ver serviços cobrados', false),
+  ('servico:gerir', 'financeiro', 'Gerir serviços cobrados e preços', true),
   ('cobranca:ver', 'financeiro', 'Ver cobranças e conta corrente', false),
-  ('cobranca:criar', 'financeiro', 'Criar cobranças e planos de prestações', false),
+  ('cobranca:criar', 'financeiro', 'Criar cobranças a partir de matrícula e serviço', false),
   ('cobranca:anular', 'financeiro', 'Anular cobranças', true),
   ('pagamento:ver', 'financeiro', 'Ver pagamentos', false),
   ('pagamento:registar', 'financeiro', 'Registar pagamentos', false),
@@ -1559,6 +1585,15 @@ ON CONFLICT DO NOTHING;
 INSERT INTO perfil_modelo_permissao (perfil_modelo_chave, permissao_id, escopo)
 SELECT 'ESTUDANTE', p.id, 'PROPRIO' FROM permissao p
 WHERE p.codigo IN ('estudante:ver', 'matricula:ver', 'anexo:ver', 'anexo:carregar', 'documento:ver', 'turma:ver', 'aula_teorica:ver', 'presenca:ver', 'aula_pratica:ver', 'aula_pratica:agendar', 'aula_pratica:cancelar', 'avaliacao:ver', 'exame:ver', 'processo_carta:ver', 'cobranca:ver', 'pagamento:ver', 'notificacao:ver')
+ON CONFLICT DO NOTHING;
+
+-- O catálogo de preços é visível à secretaria/gestores e gerido pelo financeiro.
+INSERT INTO perfil_modelo_permissao (perfil_modelo_chave, permissao_id, escopo)
+SELECT pm.chave, p.id,
+  CASE WHEN pm.chave IN ('GESTOR_FILIAL','SECRETARIA') THEN 'FILIAL' ELSE 'ESCOLA' END
+FROM perfil_modelo pm CROSS JOIN permissao p
+WHERE (pm.chave IN ('ADMINISTRADOR','FINANCEIRO') AND p.codigo IN ('servico:ver','servico:gerir'))
+   OR (pm.chave IN ('GESTOR_FILIAL','SECRETARIA') AND p.codigo='servico:ver')
 ON CONFLICT DO NOTHING;
 
 -- Plano inicial para testes/onboarding. Os planos comerciais são criados pela equipa da plataforma.

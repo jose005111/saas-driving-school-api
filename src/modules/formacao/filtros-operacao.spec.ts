@@ -22,7 +22,7 @@ describe('Filtros de operação', () => {
   it('limita categorias por intervalo de idade mínima', async () => {
     const db = fonte();
     await new FormacaoService(db as any).categorias(
-      { ...query, idadeMinimaDe: 16, idadeMinimaAte: 20 } as any,
+      { ...query, idadeMinimaDe: 16, idadeMinimaAte: 20 },
       actor,
     );
     expect(db.query.mock.calls[0][0]).toContain('idade_minima >= $2');
@@ -31,7 +31,7 @@ describe('Filtros de operação', () => {
   it('filtra currículos vigentes e número mínimo de aulas', async () => {
     const db = fonte();
     await new FormacaoService(db as any).curriculos(
-      { ...query, vigente: 'true', minAulasTeoricas: 10 } as any,
+      { ...query, vigente: 'true', minAulasTeoricas: 10 },
       actor,
     );
     expect(db.query.mock.calls[0][0]).toContain(
@@ -47,7 +47,7 @@ describe('Filtros de operação', () => {
         precoMin: '100.00',
         precoMax: '500.00',
         incluiTaxasExame: 'true',
-      } as any,
+      },
       actor,
     );
     expect(db.query.mock.calls[0][0]).toContain('p.preco >= $2::numeric');
@@ -71,7 +71,7 @@ describe('Filtros de operação', () => {
   it('filtra funcionários por cargo', async () => {
     const db = fonte();
     await new PessoalService(db as any, {} as any).funcionarios(
-      { ...query, cargo: 'Secretaria' } as any,
+      { ...query, cargo: 'Secretaria' },
       actor,
     );
     expect(db.query.mock.calls[0][0]).toContain('f.cargo ILIKE $2');
@@ -84,7 +84,7 @@ describe('Filtros de operação', () => {
         combustivel: 'GASOLEO',
         transmissao: 'MANUAL',
         duplaComando: 'true',
-      } as any,
+      },
       actor,
     );
     expect(db.query.mock.calls[0][0]).toContain('v.dupla_comando=$4');
@@ -103,7 +103,7 @@ describe('Filtros de operação', () => {
         obrigatorio: 'true',
         temValidade: 'false',
         sensivel: 'true',
-      } as any,
+      },
       actor,
     );
     expect(db.query.mock.calls[0][0]).toContain('sensivel=$4');

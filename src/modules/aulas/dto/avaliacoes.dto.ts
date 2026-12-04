@@ -36,14 +36,7 @@ export class CriarAvaliacaoDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(999.99)
-  nota?: number;
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0.01)
-  @Max(999.99)
-  notaMaxima?: number;
-  @IsOptional() @IsIn(['APTO', 'NAO_APTO']) resultado?: string;
+  nota?: number | null;
   @IsOptional() @IsString() observacoes?: string;
 }
 export class AtualizarAvaliacaoDto {
@@ -57,13 +50,6 @@ export class AtualizarAvaliacaoDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(999.99)
-  nota?: number;
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0.01)
-  @Max(999.99)
-  notaMaxima?: number;
-  @IsOptional() @IsIn(['APTO', 'NAO_APTO']) resultado?: string;
+  nota?: number | null;
   @IsOptional() @IsString() observacoes?: string;
 }

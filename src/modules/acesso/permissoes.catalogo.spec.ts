@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PERMISSOES_CATALOGO } from './permissoes.catalogo';
 
-it('catálogo em código corresponde aos 105 códigos da migração', () => {
+it('catálogo em código corresponde aos 107 códigos do esquema', () => {
   const sql = readFileSync(
     join(process.cwd(), 'src/database/schema.sql'),
     'utf8',
@@ -15,6 +15,6 @@ it('catálogo em código corresponde aos 105 códigos da migração', () => {
   const codigos = [...block.matchAll(/\('([^']+)',\s*'[^']+',\s*'/g)].map(
     (match) => match[1],
   );
-  expect(codigos).toHaveLength(105);
+  expect(codigos).toHaveLength(107);
   expect(PERMISSOES_CATALOGO.map((p) => p.codigo)).toEqual(codigos);
 });

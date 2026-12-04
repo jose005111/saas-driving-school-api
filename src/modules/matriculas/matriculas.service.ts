@@ -190,9 +190,9 @@ export class MatriculasService {
           );
       await m.query(
         `INSERT INTO cobranca (escola_id,filial_id,estudante_id,matricula_id,
-           tipo,descricao,numero_prestacao,total_prestacoes,valor,
+           origem,tipo,descricao,numero_prestacao,total_prestacoes,valor,
            data_vencimento,criado_por)
-         VALUES ($1,$2,$3,$4,'PACOTE',$5,$6,$7,$8,$9,$10)`,
+         VALUES ($1,$2,$3,$4,'PACOTE','PACOTE',$5,$6,$7,$8,$9,$10)`,
         [
           actor.escolaId,
           filialId,
@@ -202,6 +202,41 @@ export class MatriculasService {
           i,
           plano.prestacoes,
           dinheiro(valor),
+          vencimento,
+          actor.id,
+        ],
+      );
+    }
+  }
+
+  private async criarCobrancasServicos(
+    m: EntityManager,
+    actor: Actor,
+    matriculaId: string,
+    estudanteId: string,
+    filialId: string,
+    vencimento: string,
+    incluiTaxasExame: boolean,
+  ): Promise<void> {
+    const servicos = await m.query<
+      { id: string; nome: string; tipo: string; valor: string }[]
+    >(
+      `SELECT id,nome,tipo,valor FROM servico_cobravel WHERE escola_id=$1 AND ativo=true AND cobrar_na_matricula=true AND eliminado_em IS NULL ORDER BY id FOR SHARE`,
+      [actor.escolaId],
+    );
+    for (const servico of servicos) {
+      if (incluiTaxasExame && servico.tipo === 'TAXA_EXAME') continue;
+      await m.query(
+        `INSERT INTO cobranca (escola_id,filial_id,estudante_id,matricula_id,servico_id,origem,tipo,descricao,valor,data_vencimento,criado_por) VALUES ($1,$2,$3,$4,$5,'MATRICULA',$6,$7,$8,$9,$10)`,
+        [
+          actor.escolaId,
+          filialId,
+          estudanteId,
+          matriculaId,
+          servico.id,
+          servico.tipo,
+          servico.nome,
+          servico.valor,
           vencimento,
           actor.id,
         ],
@@ -316,14 +351,20 @@ export class MatriculasService {
     );
 
     let precoPacote: number | null = null;
+    let prestacoesPacote: number | null = null;
+    let incluiTaxasExame = false;
     if (dto.pacoteId) {
-      const pacotes = await m.query<{ preco: string }[]>(
-        `SELECT preco FROM pacote WHERE id=$1 AND escola_id=$2
+      const pacotes = await m.query<
+        { preco: string; prestacoesMax: number; incluiTaxasExame: boolean }[]
+      >(
+        `SELECT preco,prestacoes_max AS "prestacoesMax",inclui_taxas_exame AS "incluiTaxasExame" FROM pacote WHERE id=$1 AND escola_id=$2
          AND categoria_id=$3 AND eliminado_em IS NULL`,
         [dto.pacoteId, actor.escolaId, dto.categoriaId],
       );
       if (!pacotes.length) throw new NotFoundException();
       precoPacote = centavos(pacotes[0].preco);
+      prestacoesPacote = pacotes[0].prestacoesMax;
+      incluiTaxasExame = pacotes[0].incluiTaxasExame;
     }
 
     const vivas = await m.query<{ id: string }[]>(
@@ -406,7 +447,25 @@ export class MatriculasService {
 
     if (dto.turmaId)
       await this.inscreverTurma(m, actor, dto.turmaId, id, dto.categoriaId);
-    if (dto.planoPagamento)
+    if (
+      prestacoesPacote &&
+      dto.planoPagamento &&
+      dto.planoPagamento.prestacoes !== prestacoesPacote
+    )
+      throw new UnprocessableEntityException({
+        codigo: 'PRESTACOES_PACOTE',
+        message: 'O número de prestações é definido pelo pacote',
+      });
+    const planoPagamento =
+      dto.planoPagamento ??
+      (prestacoesPacote && preco - desconto > 0
+        ? {
+            prestacoes: prestacoesPacote,
+            primeiroVencimento: dto.dataMatricula ?? infos[0].data,
+            mensal: true,
+          }
+        : null);
+    if (planoPagamento)
       await this.criarCobrancas(
         m,
         actor,
@@ -414,8 +473,17 @@ export class MatriculasService {
         dto.estudanteId,
         aluno.filialId,
         preco - desconto,
-        dto.planoPagamento,
+        planoPagamento,
       );
+    await this.criarCobrancasServicos(
+      m,
+      actor,
+      id,
+      dto.estudanteId,
+      aluno.filialId,
+      dto.dataMatricula ?? infos[0].data,
+      incluiTaxasExame,
+    );
 
     await this.audit(m, actor, 'matricula.criada', 'matricula', id, {
       ...dto,

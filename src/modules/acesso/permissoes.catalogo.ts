@@ -536,6 +536,18 @@ export const PERMISSOES_CATALOGO = [
     sensivel: false,
   },
   {
+    codigo: 'servico:ver',
+    modulo: 'financeiro',
+    descricao: 'Ver serviços cobrados',
+    sensivel: false,
+  },
+  {
+    codigo: 'servico:gerir',
+    modulo: 'financeiro',
+    descricao: 'Gerir serviços cobrados e preços',
+    sensivel: true,
+  },
+  {
     codigo: 'cobranca:ver',
     modulo: 'financeiro',
     descricao: 'Ver cobranças e conta corrente',
@@ -544,7 +556,7 @@ export const PERMISSOES_CATALOGO = [
   {
     codigo: 'cobranca:criar',
     modulo: 'financeiro',
-    descricao: 'Criar cobranças e planos de prestações',
+    descricao: 'Criar cobranças a partir de matrícula e serviço',
     sensivel: false,
   },
   {

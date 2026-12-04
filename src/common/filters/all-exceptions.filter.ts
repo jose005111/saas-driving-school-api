@@ -24,6 +24,7 @@ const constraints: Record<string, string> = {
   ux_funcionario_doc: 'FUNCIONARIO_DOC_DUPLICADO',
   ux_categoria_codigo: 'CATEGORIA_CODIGO_DUPLICADO',
   ux_veiculo_placa: 'VEICULO_PLACA_DUPLICADA',
+  ux_servico_cobravel_codigo: 'SERVICO_CODIGO_DUPLICADO',
   uq_modulo_ordem: 'MODULO_ORDEM_DUPLICADA',
   uq_tipo_documento: 'TIPO_DOCUMENTO_DUPLICADO',
   ex_aula_pratica_instrutor: 'CONFLITO_AGENDA_INSTRUTOR',

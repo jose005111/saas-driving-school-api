@@ -30,6 +30,10 @@ export class Cobranca {
   @Column({ type: 'uuid', name: 'matricula_id', nullable: true })
   matriculaId!: string | null;
 
+  @Column({ type: 'uuid', name: 'servico_id', nullable: true })
+  servicoId!: string | null;
+  @Column({ type: 'varchar', name: 'origem', length: 10 }) origem!: string;
+
   @Column({ type: 'varchar', name: 'tipo', length: 12 })
   tipo!: string;
 
