@@ -171,4 +171,20 @@ export class EstudantesController {
       req.concessoes?.get('matricula:ver'),
     );
   }
+
+  @Get(':id/documentos-emitidos')
+  @RequerPermissao('documento:ver')
+  documentosEmitidos(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() q: PaginacaoQueryDto,
+    @Req() req: AuthRequest,
+  ) {
+    return this.service.documentosEmitidos(
+      id,
+      q.page,
+      q.limit,
+      req.user!,
+      req.concessoes?.get('documento:ver'),
+    );
+  }
 }

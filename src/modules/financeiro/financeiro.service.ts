@@ -1,10 +1,15 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
+import { detectarAnexo } from '../../common/utils/anexo';
+import { STORAGE_PORT } from '../../infra/storage/storage.port';
+import type { StoragePort } from '../../infra/storage/storage.port';
 import { filtroFilial, metaPaginacao } from '../../common/db/consulta';
 import { UtilizadorAutenticado } from '../../common/guards/jwt-auth.guard';
 import { garantirEscopoEscrita } from '../../common/tenant/aplicar-escopo';
@@ -49,9 +54,10 @@ type Pagamento = {
   metodo: string;
   referenciaExterna: string | null;
   idempotencyKey: string | null;
+  temComprovativo: boolean;
 };
 const camposC = `c.id,c.filial_id AS "filialId",c.estudante_id AS "estudanteId",c.matricula_id AS "matriculaId",c.tipo,c.descricao,c.numero_prestacao AS "numeroPrestacao",c.total_prestacoes AS "totalPrestacoes",c.valor,c.data_vencimento AS "dataVencimento",c.estado,c.valor_pago AS "valorPago",c.saldo,c.situacao`;
-const camposP = `p.id,p.filial_id AS "filialId",p.estudante_id AS "estudanteId",p.numero,p.valor_total AS "valorTotal",p.metodo,p.referencia_externa AS "referenciaExterna",p.data_pagamento AS "dataPagamento",p.estado,p.idempotency_key AS "idempotencyKey",p.observacoes`;
+const camposP = `p.id,p.filial_id AS "filialId",p.estudante_id AS "estudanteId",p.numero,p.valor_total AS "valorTotal",p.metodo,p.referencia_externa AS "referenciaExterna",p.data_pagamento AS "dataPagamento",p.estado,p.idempotency_key AS "idempotencyKey",p.observacoes,(p.comprovativo_key IS NOT NULL) AS "temComprovativo"`;
 const camposD = `d.id,d.filial_id AS "filialId",d.veiculo_id AS "veiculoId",d.categoria,d.descricao,d.valor,d.data_despesa AS "dataDespesa",d.fornecedor`;
 function cents(v: string): number {
   const [a, b = ''] = v.split('.');
@@ -72,7 +78,10 @@ function validDate(v: string) {
 
 @Injectable()
 export class FinanceiroService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    @Inject(STORAGE_PORT) private readonly storage: StoragePort,
+  ) {}
 
   private scope(
     p: unknown[],
@@ -476,6 +485,81 @@ export class FinanceiroService {
       [id, a.escolaId],
     );
     return { ...item, alocacoes };
+  }
+  async carregarComprovativo(
+    id: string,
+    ficheiro: Express.Multer.File | undefined,
+    a: Actor,
+    c?: Concessao,
+  ) {
+    if (!ficheiro || ficheiro.size > 5 * 1024 * 1024)
+      throw new UnprocessableEntityException({
+        codigo: 'FICHEIRO_INVALIDO',
+        message: 'Comprovativo em falta ou maior que 5 MB',
+      });
+    const formato = detectarAnexo(ficheiro.buffer);
+    if (!formato)
+      throw new UnprocessableEntityException({
+        codigo: 'FICHEIRO_INVALIDO',
+        message: 'Formato não suportado (PDF, JPEG, PNG ou WEBP)',
+      });
+    const item = await this.pagamento(id, a, c);
+    await this.canWrite(this.db, a, c, item.filialId, item.estudanteId);
+    if (item.estado !== 'CONFIRMADO')
+      throw new ConflictException('Pagamento não confirmado');
+    const key = `escolas/${a.escolaId}/pagamentos/${randomUUID()}.${formato.extensao}`;
+    await this.storage.put(key, ficheiro.buffer, {
+      contentType: formato.mimeType,
+    });
+    let antiga: string | null = null;
+    try {
+      await this.db.transaction(async (m) => {
+        const atual = await this.pagamento(id, a, c, m, true);
+        await this.canWrite(m, a, c, atual.filialId, atual.estudanteId);
+        if (atual.estado !== 'CONFIRMADO')
+          throw new ConflictException('Pagamento não confirmado');
+        const [row] = await m.query<{ comprovativoKey: string | null }[]>(
+          `SELECT comprovativo_key AS "comprovativoKey" FROM pagamento WHERE id=$1 AND escola_id=$2`,
+          [id, a.escolaId],
+        );
+        antiga = row.comprovativoKey;
+        await m.query(
+          `UPDATE pagamento SET comprovativo_key=$3 WHERE id=$1 AND escola_id=$2`,
+          [id, a.escolaId, key],
+        );
+        await this.audit(m, a, 'CARREGAR_COMPROVATIVO', 'pagamento', id);
+      });
+    } catch (erro) {
+      await this.storage.delete(key).catch(() => undefined);
+      throw erro;
+    }
+    if (antiga) await this.storage.delete(antiga).catch(() => undefined);
+    return this.detalhePagamento(id, a, c);
+  }
+  async ficheiroComprovativo(id: string, a: Actor, c?: Concessao) {
+    return this.db.transaction(async (m) => {
+      await this.pagamento(id, a, c, m, true);
+      const rows = await m.query<{ key: string | null }[]>(
+        `SELECT comprovativo_key AS key FROM pagamento WHERE id=$1 AND escola_id=$2`,
+        [id, a.escolaId],
+      );
+      const key = rows[0]?.key;
+      if (!key) throw new NotFoundException('Comprovativo não encontrado');
+      const formato = key.split('.').pop();
+      const contentType =
+        formato === 'pdf'
+          ? 'application/pdf'
+          : formato === 'png'
+            ? 'image/png'
+            : formato === 'webp'
+              ? 'image/webp'
+              : 'image/jpeg';
+      return {
+        ficheiro: await this.storage.getBuffer(key),
+        contentType,
+        nome: `comprovativo-${id}.${formato}`,
+      };
+    });
   }
   async registarPagamento(
     dto: RegistarPagamentoDto,

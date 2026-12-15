@@ -138,7 +138,41 @@ describe('Fase 1: RBAC e isolamento (PostgreSQL real)', () => {
       .send({ email: 'escola-a-e2e@example.test', senha: a.senhaTemporaria })
       .expect(200);
     const tokenA = jsonBody<TokenResponse>(loginA).accessToken;
+    const loginB = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'escola-b-e2e@example.test', senha: b.senhaTemporaria })
+      .expect(200);
+    const tokenB = jsonBody<TokenResponse>(loginB).accessToken;
     const cookieA = cookieValue(loginA);
+    const estudante = await db.query<{ id: string }>(
+      `INSERT INTO estudante (escola_id,filial_id,numero,nome_completo,doc_numero)
+       VALUES ($1,$2,1,'Estudante F8','F8BI001') RETURNING id`,
+      [a.id, a.filialId],
+    );
+    const estudanteId = estudante.rows[0].id;
+    const ficha = await request(server)
+      .post('/api/v1/documentos/gerar')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ tipo: 'FICHA_ESTUDANTE', estudanteId })
+      .expect(201);
+    expect(ficha.headers['content-type']).toContain('application/pdf');
+    const pdf: unknown = ficha.body;
+    expect(Buffer.isBuffer(pdf)).toBe(true);
+    if (Buffer.isBuffer(pdf))
+      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    const documentoId = String(ficha.headers['x-documento-id']);
+    await request(server)
+      .get(`/api/v1/documentos/${documentoId}/ficheiro`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+    await request(server)
+      .get(`/api/v1/estudantes/${estudanteId}/documentos-emitidos`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+    await request(server)
+      .get('/api/v1/dashboard')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
     const me = await request(server)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${tokenA}`)
@@ -210,6 +244,10 @@ describe('Fase 1: RBAC e isolamento (PostgreSQL real)', () => {
       })
       .expect(200);
     const lowToken = jsonBody<TokenResponse>(lowLogin).accessToken;
+    await request(server)
+      .get('/api/v1/relatorios')
+      .set('Authorization', `Bearer ${lowToken}`)
+      .expect(403);
     await request(server)
       .post('/api/v1/perfis')
       .set('Authorization', `Bearer ${lowToken}`)

@@ -76,6 +76,7 @@ describe('ElegibilidadeService', () => {
     } as unknown as DataSource);
     await expect(
       service.verificar('matricula-1', 'TEORICO', actor, {
+        codigo: 'exame:ver',
         escopo: 'FILIAL',
         filiais: ['filial-2'],
       }),

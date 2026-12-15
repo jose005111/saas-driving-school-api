@@ -35,8 +35,9 @@ export class LocalStorageAdapter implements StoragePort {
   async put(
     key: string,
     body: Buffer | Readable,
-    _opts: StoragePutOptions,
+    opts: StoragePutOptions,
   ): Promise<void> {
+    void opts;
     const destino = this.caminho(key);
     await mkdir(dirname(destino), { recursive: true });
     const temporario = `${destino}.${randomUUID()}.tmp`;
@@ -70,7 +71,8 @@ export class LocalStorageAdapter implements StoragePort {
     }
   }
 
-  getSignedUrl(key: string, _ttlSegundos: number): Promise<string> {
+  getSignedUrl(key: string, ttlSegundos: number): Promise<string> {
+    void ttlSegundos;
     return Promise.resolve(`local://${key}`);
   }
 

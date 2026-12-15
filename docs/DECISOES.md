@@ -71,3 +71,17 @@
 - O registo de pagamento aceita alocação explícita ou automática por vencimento. Dentro da transação, as cobranças são bloqueadas por `id` antes da leitura do saldo; os valores são calculados em cêntimos inteiros e a soma das alocações tem de coincidir com o valor recebido.
 - A chave `Idempotency-Key` é serializada por bloqueio consultivo da escola e chave. Reutilização com estudante, filial, valor, método ou referência diferentes devolve 409. O número `REC-ano-sequência` usa a série documental `RECIBO` e o ano do fuso configurado pela escola.
 - Anulações preservam o histórico. Anular pagamento marca o eventual documento emitido de tipo `RECIBO` como anulado; anular cobrança com pagamentos confirmados é bloqueado. Despesas usam eliminação lógica.
+
+## Fase 7 — documentos, relatórios, painel e notificações
+
+- `GET /estudantes/:id/documentos-emitidos` devolve a lista paginada para o separador do estudante. Os sete tipos de documento são gerados em PDF com a identidade da escola, guardados no storage e registados com hash. O recibo é idempotente por pagamento confirmado; depois de anulado não pode ser reemitido para o mesmo pagamento. A anulação conserva o número e o ficheiro para auditoria.
+- O comprovativo de pagamento aceita PDF/JPEG/PNG/WEBP até 5 MB, validado pelos bytes do ficheiro. O upload substitui a referência anterior e o download aplica o mesmo escopo do pagamento.
+- Os 12 relatórios do catálogo exigem `relatorio:exportar` e a permissão específica, com interseção dos escopos de filial. A exportação XLSX lê linhas por cursor PostgreSQL e escreve o workbook por streaming; a resposta HTTP ainda materializa o ficheiro completo em memória. O limite é 50 000 linhas.
+- `GET /dashboard` calcula indicadores, aulas do dia e contadores de atenção para a escola e as filiais permitidas. As notificações internas são listadas apenas pelo destinatário, com marcação individual ou em lote; agendamentos tornam-se disponíveis na consulta do destinatário.
+- A CI compila, valida os builders, executa os testes unitários e os testes integrados com PostgreSQL.
+
+## Fase 8 — endurecimento
+
+- A API limita explicitamente corpos JSON e formulários URL encoded a 1 MB; os uploads multipart conservam os limites específicos. As respostas PDF, XLSX e de comprovativos têm esquema binário e tipos MIME documentados no Swagger.
+- O painel calcula os limites do dia e do mês no fuso da escola e compara timestamps diretamente, permitindo o uso dos índices sobre `inicio` e `data_pagamento`. O plano de execução ainda precisa de confirmação numa base com volume representativo.
+- O lint global e `tsc --noEmit` passaram a ser gates de CI, depois de tipadas as consultas e os mocks que causavam erros. A CI publica o resumo de cobertura, sem impor ainda os 80% previstos na base de conhecimento.

@@ -25,6 +25,10 @@ import { AulasModule } from './modules/aulas/aulas.module';
 import { ExamesModule } from './modules/exames/exames.module';
 import { FinanceiroModule } from './modules/financeiro/financeiro.module';
 import { FotosModule } from './modules/media/fotos.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { NotificacoesModule } from './modules/notificacoes/notificacoes.module';
+import { DocumentosModule } from './modules/documentos/documentos.module';
+import { RelatoriosModule } from './modules/relatorios/relatorios.module';
 import { StorageModule } from './infra/storage/storage.module';
 import { randomUUID } from 'node:crypto';
 import {
@@ -54,6 +58,10 @@ import { RequestContextMiddleware } from './common/tenant/request-context.middle
     ExamesModule,
     FinanceiroModule,
     FotosModule,
+    DashboardModule,
+    NotificacoesModule,
+    DocumentosModule,
+    RelatoriosModule,
     StorageModule,
     LoggerModule.forRoot({
       pinoHttp: {

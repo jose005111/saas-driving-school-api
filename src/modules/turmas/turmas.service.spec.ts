@@ -3,6 +3,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { TurmasService } from './turmas.service';
+import type { DataSource } from 'typeorm';
 
 const actor = {
   id: 'user-id',
@@ -14,14 +15,14 @@ const actor = {
 describe('TurmasService', () => {
   it('filtra a listagem pelo ano e pelo escopo de filial', async () => {
     const query = jest
-      .fn()
+      .fn<Promise<unknown[]>, [sql: string, params?: unknown[]]>()
       .mockResolvedValueOnce([{ total: '1' }])
       .mockResolvedValueOnce([{ id: 'turma-id' }]);
-    const service = new TurmasService({ query } as any);
+    const service = new TurmasService({ query } as unknown as DataSource);
     const result = await service.listar(
       { ano: 2026, page: 1, limit: 20, ordem: 'asc' },
       actor,
-      { escopo: 'FILIAL', filiais: ['filial-id'] } as any,
+      { codigo: 'turma:ver', escopo: 'FILIAL', filiais: ['filial-id'] },
     );
     expect(result.meta.total).toBe(1);
     expect(query.mock.calls[0][0]).toContain('t.ano=$3');
@@ -31,10 +32,10 @@ describe('TurmasService', () => {
 
   it('combina datas, dia da semana, vagas livres e instrutor na mesma consulta', async () => {
     const query = jest
-      .fn()
+      .fn<Promise<unknown[]>, [sql: string, params?: unknown[]]>()
       .mockResolvedValueOnce([{ total: '2' }])
       .mockResolvedValueOnce([]);
-    const service = new TurmasService({ query } as any);
+    const service = new TurmasService({ query } as unknown as DataSource);
     await service.listar(
       {
         page: 1,
@@ -59,8 +60,11 @@ describe('TurmasService', () => {
   });
 
   it('recusa intervalo de datas invertido antes de consultar a base de dados', async () => {
-    const query = jest.fn();
-    const service = new TurmasService({ query } as any);
+    const query = jest.fn<
+      Promise<unknown[]>,
+      [sql: string, params?: unknown[]]
+    >();
+    const service = new TurmasService({ query } as unknown as DataSource);
     await expect(
       service.listar(
         {
@@ -78,14 +82,14 @@ describe('TurmasService', () => {
 
   it('recusa uma transição de estado inválida sem atualizar a turma', async () => {
     const query = jest
-      .fn()
+      .fn<Promise<unknown[]>, [sql: string, params?: unknown[]]>()
       .mockResolvedValue([
         { id: 'turma-id', estado: 'PLANEADA', filialId: 'filial-id' },
       ]);
     const db = {
       transaction: (fn: (m: unknown) => Promise<unknown>) => fn({ query }),
     };
-    const service = new TurmasService(db as any);
+    const service = new TurmasService(db as unknown as DataSource);
     await expect(
       service.estado('turma-id', 'CONCLUIDA', undefined, actor),
     ).rejects.toBeInstanceOf(ConflictException);

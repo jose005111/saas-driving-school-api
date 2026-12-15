@@ -9,7 +9,8 @@ const actor = {
 };
 describe('Prestações do pacote', () => {
   function setup(incluiTaxasExame = false) {
-    const query = jest.fn((sql: string) => {
+    const query = jest.fn((sql: string, _params?: unknown[]) => {
+      void _params;
       if (sql.includes('FROM estudante WHERE'))
         return Promise.resolve([
           { id: 'student-1', filialId: 'branch-1', estado: 'ATIVO', idade: 20 },
@@ -67,16 +68,20 @@ describe('Prestações do pacote', () => {
       },
       actor,
     );
-    const cobrancas = query.mock.calls.filter(([sql]: [string]) =>
+    const cobrancas = query.mock.calls.filter(([sql]) =>
       sql.includes("'PACOTE','PACOTE'"),
     );
     expect(cobrancas).toHaveLength(3);
-    expect(
-      cobrancas.map(([, params]: [string, unknown[]]) => params[7]),
-    ).toEqual(['33.33', '33.33', '33.34']);
-    expect(
-      cobrancas.map(([, params]: [string, unknown[]]) => params[8]),
-    ).toEqual(['2026-01-15', '2026-02-15', '2026-03-15']);
+    expect(cobrancas.map(([, params]) => params?.[7])).toEqual([
+      '33.33',
+      '33.33',
+      '33.34',
+    ]);
+    expect(cobrancas.map(([, params]) => params?.[8])).toEqual([
+      '2026-01-15',
+      '2026-02-15',
+      '2026-03-15',
+    ]);
   });
   it('cobra serviços marcados na matrícula com o preço cadastrado', async () => {
     const { service, manager, query } = setup();
@@ -91,16 +96,12 @@ describe('Prestações do pacote', () => {
       actor,
     );
     const cobrancas = query.mock.calls.filter(
-      ([sql]: [string]) =>
+      ([sql]) =>
         sql.includes('INSERT INTO cobranca') && sql.includes("'MATRICULA'"),
     );
     expect(cobrancas).toHaveLength(2);
     expect(
-      cobrancas.map(([, params]: [string, unknown[]]) => [
-        params[4],
-        params[7],
-        params[8],
-      ]),
+      cobrancas.map(([, params]) => [params?.[4], params?.[7], params?.[8]]),
     ).toEqual([
       ['service-material', '12.50', '2026-01-15'],
       ['service-exame', '15.00', '2026-01-15'],
@@ -119,10 +120,10 @@ describe('Prestações do pacote', () => {
       actor,
     );
     const cobrancas = query.mock.calls.filter(
-      ([sql]: [string]) =>
+      ([sql]) =>
         sql.includes('INSERT INTO cobranca') && sql.includes("'MATRICULA'"),
     );
     expect(cobrancas).toHaveLength(1);
-    expect(cobrancas[0][1][4]).toBe('service-material');
+    expect(cobrancas[0][1]?.[4]).toBe('service-material');
   });
 });

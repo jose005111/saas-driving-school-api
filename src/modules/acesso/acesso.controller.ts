@@ -15,7 +15,6 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthRequest } from '../../common/guards/jwt-auth.guard';
 import { RequerPermissao } from '../../common/decorators/requer-permissao.decorator';
-import { PaginacaoQueryDto } from '../../common/dto/paginacao-query.dto';
 import { AcessoService } from './acesso.service';
 import {
   AuditoriaQueryDto,

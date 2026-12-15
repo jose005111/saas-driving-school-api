@@ -1,6 +1,9 @@
 import { PlataformaService } from './plataforma.service';
 import { AcessoService } from '../acesso/acesso.service';
 import { FiliaisService } from '../escolas/filiais.service';
+import type { DataSource } from 'typeorm';
+import type { PermissoesService } from '../acesso/permissoes.service';
+import type { StoragePort } from '../../infra/storage/storage.port';
 
 const actor = {
   id: 'user-id',
@@ -10,7 +13,7 @@ const actor = {
 };
 const db = () => ({
   query: jest
-    .fn()
+    .fn<Promise<unknown[]>, [sql: string, params?: unknown[]]>()
     .mockResolvedValueOnce([{ id: 'one' }])
     .mockResolvedValueOnce([{ total: '1' }]),
 });
@@ -18,12 +21,13 @@ const db = () => ({
 describe('Filtros paginados', () => {
   it('filtra escolas por nome e estado na listagem e na contagem', async () => {
     const fonte = db();
-    await new PlataformaService(fonte as any).escolas({
+    await new PlataformaService(fonte as unknown as DataSource).escolas({
       page: 1,
       limit: 20,
+      ordem: 'asc',
       search: 'nova',
       estado: 'ATIVA',
-    } as any);
+    });
     expect(fonte.query.mock.calls[0][0]).toContain('nome ILIKE $1');
     expect(fonte.query.mock.calls[0][0]).toContain('estado=$2');
     expect(fonte.query.mock.calls[1][0]).toContain('estado=$2');
@@ -31,25 +35,31 @@ describe('Filtros paginados', () => {
   });
   it('filtra planos por nome ou código e estado ativo', async () => {
     const fonte = db();
-    await new PlataformaService(fonte as any).planos({
+    await new PlataformaService(fonte as unknown as DataSource).planos({
       page: 1,
       limit: 20,
+      ordem: 'asc',
       search: 'basico',
       ativo: 'false',
-    } as any);
+    });
     expect(fonte.query.mock.calls[0][0]).toContain('ativo=$2');
     expect(fonte.query.mock.calls[1][1]).toEqual(['%basico%', false]);
   });
   it('filtra perfis por texto, origem e estado', async () => {
     const fonte = db();
-    await new AcessoService(fonte as any, {} as any, {} as any).perfis(
+    await new AcessoService(
+      fonte as unknown as DataSource,
+      {} as PermissoesService,
+      {} as StoragePort,
+    ).perfis(
       {
         page: 1,
         limit: 20,
+        ordem: 'asc',
         search: 'prof',
         ativo: 'true',
         eSistema: 'false',
-      } as any,
+      },
       actor,
     );
     expect(fonte.query.mock.calls[0][0]).toContain('e_sistema=$4');
@@ -62,8 +72,8 @@ describe('Filtros paginados', () => {
   });
   it('filtra filiais por tipo, província e município dentro da escola', async () => {
     const fonte = db();
-    await new FiliaisService(fonte as any).listar(
-      { page: 1, limit: 20, search: '' } as any,
+    await new FiliaisService(fonte as unknown as DataSource).listar(
+      { page: 1, limit: 20, search: '', ordem: 'asc' },
       actor,
       undefined,
       true,
@@ -83,8 +93,12 @@ describe('Filtros paginados', () => {
   });
   it('inclui o dia inteiro no limite final da auditoria', async () => {
     const fonte = db();
-    await new AcessoService(fonte as any, {} as any, {} as any).auditoria(
-      { page: 1, limit: 20 } as any,
+    await new AcessoService(
+      fonte as unknown as DataSource,
+      {} as PermissoesService,
+      {} as StoragePort,
+    ).auditoria(
+      { page: 1, limit: 20, ordem: 'asc' },
       actor,
       undefined,
       undefined,

@@ -565,6 +565,33 @@ export class EstudantesService {
     return { data, meta: metaPaginacao(page, limit, Number(total[0].total)) };
   }
 
+  async documentosEmitidos(
+    id: string,
+    page: number,
+    limit: number,
+    actor: Actor,
+    concessao?: Concessao,
+  ) {
+    await this.ownEstudante(id, actor, concessao);
+    const [data, total] = await Promise.all([
+      this.db.query<Record<string, unknown>[]>(
+        `SELECT id,tipo,numero,gerado_em AS "emitidoEm",
+                CASE WHEN anulado_em IS NULL THEN 'EMITIDO' ELSE 'ANULADO' END AS estado
+         FROM documento_emitido
+         WHERE escola_id=$1 AND estudante_id=$2
+         ORDER BY gerado_em DESC,id DESC
+         LIMIT $3 OFFSET $4`,
+        [actor.escolaId, id, limit, (page - 1) * limit],
+      ),
+      this.db.query<{ total: string }[]>(
+        `SELECT count(*) AS total FROM documento_emitido
+         WHERE escola_id=$1 AND estudante_id=$2`,
+        [actor.escolaId, id],
+      ),
+    ]);
+    return { data, meta: metaPaginacao(page, limit, Number(total[0].total)) };
+  }
+
   async progresso(id: string, actor: Actor, concessao?: Concessao) {
     await this.ownEstudante(id, actor, concessao);
     const matriculas = await this.db.query<{ id: string }[]>(

@@ -10,8 +10,23 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
 import { RequerPermissao } from '../../common/decorators/requer-permissao.decorator';
 import type { AuthRequest } from '../../common/guards/jwt-auth.guard';
 import {
@@ -165,6 +180,58 @@ export class PagamentosController {
       r.user!,
       r.concessoes?.get('pagamento:ver'),
     );
+  }
+  @Post(':id/comprovativo')
+  @RequerPermissao('pagamento:registar')
+  @ApiOperation({ summary: 'Carregar comprovativo de pagamento' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['ficheiro'],
+      properties: { ficheiro: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('ficheiro', {
+      storage: memoryStorage(),
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  comprovativo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() ficheiro: Express.Multer.File | undefined,
+    @Req() r: AuthRequest,
+  ) {
+    return this.service.carregarComprovativo(
+      id,
+      ficheiro,
+      r.user!,
+      r.concessoes?.get('pagamento:registar'),
+    );
+  }
+  @Get(':id/comprovativo')
+  @RequerPermissao('pagamento:ver')
+  @ApiOperation({ summary: 'Descarregar comprovativo de pagamento' })
+  @ApiProduces('application/pdf', 'image/jpeg', 'image/png', 'image/webp')
+  @ApiOkResponse({
+    description: 'Comprovativo em formato binário',
+    schema: { type: 'string', format: 'binary' },
+  })
+  async descarregarComprovativo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { ficheiro, contentType, nome } =
+      await this.service.ficheiroComprovativo(
+        id,
+        r.user!,
+        r.concessoes?.get('pagamento:ver'),
+      );
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+    return new StreamableFile(ficheiro);
   }
   @Post(':id/anular') @RequerPermissao('pagamento:anular') anular(
     @Param('id', ParseUUIDPipe) id: string,

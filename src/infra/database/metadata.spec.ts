@@ -21,7 +21,7 @@ function ficheirosEntidade(diretorio: string): string[] {
 }
 
 describe('metadados do schema inicial', () => {
-  it('regista as 48 tabelas e as quatro views sem conflitos de metadados', async () => {
+  it('regista as 49 tabelas e as quatro views sem conflitos de metadados', async () => {
     const carregar = createRequire(__filename);
     const modulos = ficheirosEntidade(
       join(process.cwd(), 'src', 'modules'),
@@ -33,7 +33,7 @@ describe('metadados do schema inicial', () => {
     );
     const source = new MetadataSource({ type: 'postgres', entities: classes });
     await source.buildForTest();
-    expect(source.entityMetadatas).toHaveLength(52);
+    expect(source.entityMetadatas).toHaveLength(53);
     expect(
       source.entityMetadatas.filter((entity) =>
         entity.tableName.startsWith('vw_'),

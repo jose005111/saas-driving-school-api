@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { FinanceiroService } from './financeiro.service';
+import { MemoryStorageAdapter } from '../../infra/storage/memory-storage.adapter';
 import { RegistarPagamentoDto } from './dto/financeiro.dto';
 
 const actor = {
@@ -24,6 +25,7 @@ const dto: RegistarPagamentoDto = {
   metodo: 'NUMERARIO',
   alocarAutomaticamente: true,
 };
+const storage = new MemoryStorageAdapter();
 
 describe('FinanceiroService.registarPagamento', () => {
   function setup(
@@ -101,7 +103,7 @@ describe('FinanceiroService.registarPagamento', () => {
     const db = {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     } as unknown as DataSource;
-    return { service: new FinanceiroService(db), query };
+    return { service: new FinanceiroService(db, storage), query };
   }
 
   it('bloqueia cobranças e distribui o valor por vencimento sem exceder saldos', async () => {
@@ -179,7 +181,7 @@ describe('FinanceiroService.anular', () => {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     } as unknown as DataSource;
     await expect(
-      new FinanceiroService(db).anularCobranca(
+      new FinanceiroService(db, storage).anularCobranca(
         'charge-1',
         { motivo: 'Erro' },
         actor,
@@ -210,7 +212,7 @@ describe('FinanceiroService.anular', () => {
     const db = {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     } as unknown as DataSource;
-    await new FinanceiroService(db).anularPagamento(
+    await new FinanceiroService(db, storage).anularPagamento(
       'payment-1',
       { motivo: 'Duplicado' },
       actor,
@@ -259,7 +261,7 @@ describe('FinanceiroService.criarCobranca', () => {
     const db = {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     } as unknown as DataSource;
-    const service = new FinanceiroService(db);
+    const service = new FinanceiroService(db, storage);
     await service.criarCobranca(
       {
         matriculaId: 'enrolment-1',
@@ -301,7 +303,10 @@ describe('FinanceiroService.relatorioAnual', () => {
       if (sql.includes('GROUP BY x.tipo')) return Promise.resolve([]);
       return Promise.resolve([]);
     });
-    const service = new FinanceiroService({ query } as unknown as DataSource);
+    const service = new FinanceiroService(
+      { query } as unknown as DataSource,
+      storage,
+    );
     jest.spyOn(service, 'resumo').mockResolvedValue({
       receitas: '50.00',
       despesas: '20.00',

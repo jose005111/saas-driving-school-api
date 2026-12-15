@@ -5,11 +5,17 @@ import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
+import { json, urlencoded } from 'express';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+    bodyParser: false,
+  });
   app.useLogger(app.get(Logger));
   app.use(helmet());
+  app.use(json({ limit: '1mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
   const prefix = process.env.API_PREFIX ?? 'api/v1';
   app.setGlobalPrefix(prefix);
   app.enableCors({
@@ -17,6 +23,11 @@ async function bootstrap(): Promise<void> {
       .split(',')
       .map((x) => x.trim()),
     credentials: true,
+    exposedHeaders: [
+      'Content-Disposition',
+      'X-Documento-Id',
+      'X-Documento-Numero',
+    ],
   });
   app.useGlobalPipes(
     new ValidationPipe({

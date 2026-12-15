@@ -17,6 +17,20 @@ import {
 
 type Actor = UtilizadorAutenticado;
 type Db = DataSource | EntityManager;
+type TurmaOwn = {
+  id: string;
+  filialId: string;
+  categoriaId: string;
+  estado: string;
+  vagas: number;
+  dataInicio: string;
+  dataFimPrevista: string;
+  instrutorResponsavelId: string | null;
+};
+type TurmaDatas = Pick<TurmaOwn, 'dataInicio' | 'dataFimPrevista'> & {
+  horaInicio?: string;
+  horaFim?: string;
+};
 const campos = `t.id,t.codigo,t.nome,t.ano,t.turno,t.estado,t.filial_id AS "filialId",t.categoria_id AS "categoriaId",t.curriculo_id AS "curriculoId",t.instrutor_responsavel_id AS "instrutorResponsavelId",t.data_inicio AS "dataInicio",t.data_fim_prevista AS "dataFimPrevista",t.data_fim_real AS "dataFimReal",t.vagas,t.dias_semana AS "diasSemana",to_char(t.hora_inicio,'HH24:MI') AS "horaInicio",to_char(t.hora_fim,'HH24:MI') AS "horaFim",t.local,t.observacoes AS observacoes,r.vagas_ocupadas AS "vagasOcupadas",r.vagas_livres AS "vagasLivres",r.aulas_total AS "aulasTotal",r.aulas_realizadas AS "aulasRealizadas",json_build_object('id',c.id,'codigo',c.codigo,'nome',c.nome) AS categoria,json_build_object('id',f.id,'nome',f.nome) AS filial,CASE WHEN i.id IS NULL THEN NULL ELSE json_build_object('id',i.id,'nomeCompleto',i.nome_completo) END AS "instrutorResponsavel"`;
 const joins = `FROM turma t JOIN vw_turma_resumo r ON r.turma_id=t.id JOIN categoria_carta c ON c.id=t.categoria_id JOIN filial f ON f.id=t.filial_id LEFT JOIN instrutor i ON i.id=t.instrutor_responsavel_id`;
 const ordens: Record<string, string> = {
@@ -67,7 +81,7 @@ export class TurmasService {
     lock = false,
   ) {
     const params: unknown[] = [id, actor.escolaId];
-    const rows = await m.query<any[]>(
+    const rows = await m.query<TurmaOwn[]>(
       `SELECT t.id,t.filial_id AS "filialId",t.categoria_id AS "categoriaId",t.estado,t.vagas,t.data_inicio AS "dataInicio",t.data_fim_prevista AS "dataFimPrevista",t.instrutor_responsavel_id AS "instrutorResponsavelId" FROM turma t WHERE t.id=$1 AND t.escola_id=$2 AND t.eliminado_em IS NULL ${this.escopo(params, actor, concessao)} ${lock ? 'FOR UPDATE' : ''}`,
       params,
     );
@@ -154,7 +168,7 @@ export class TurmasService {
     const order = q.ordenar
       ? `${ordens[q.ordenar]} ${q.ordem.toUpperCase()},t.id`
       : 't.ano DESC,t.data_inicio DESC,t.id';
-    const rows = await this.db.query<any[]>(
+    const rows = await this.db.query<Record<string, unknown>[]>(
       `SELECT ${campos} ${joins} ${where} ORDER BY ${order} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, q.limit, (q.page - 1) * q.limit],
     );
@@ -164,22 +178,23 @@ export class TurmasService {
   async anos(actor: Actor, concessao?: Concessao) {
     const params: unknown[] = [actor.escolaId];
     const where = `WHERE t.escola_id=$1 AND t.eliminado_em IS NULL${this.escopo(params, actor, concessao)}`;
-    return this.db.query<{ ano: number; total: number }[]>(
+    const rows = await this.db.query<{ ano: number; total: number }[]>(
       `SELECT t.ano,count(*)::int AS total FROM turma t ${where} GROUP BY t.ano ORDER BY t.ano DESC`,
       params,
     );
+    return rows;
   }
 
   async detalhe(id: string, actor: Actor, concessao?: Concessao) {
     await this.own(id, actor, concessao);
-    const rows = await this.db.query<any[]>(
+    const rows = await this.db.query<Record<string, unknown>[]>(
       `SELECT ${campos} ${joins} WHERE t.id=$1 AND t.escola_id=$2 AND t.eliminado_em IS NULL`,
       [id, actor.escolaId],
     );
     return rows[0];
   }
 
-  private validarDatas(dto: Partial<CriarTurmaDto>, atual?: any) {
+  private validarDatas(dto: Partial<CriarTurmaDto>, atual?: TurmaDatas) {
     const inicio = dto.dataInicio ?? atual?.dataInicio;
     const fim = dto.dataFimPrevista ?? atual?.dataFimPrevista;
     const dataValida = (valor: string) => {
@@ -220,7 +235,7 @@ export class TurmasService {
     concessao?: Concessao,
   ) {
     if (dto.filialId) {
-      const f = await m.query<any[]>(
+      const f = await m.query<{ id: string }[]>(
         `SELECT id FROM filial WHERE id=$1 AND escola_id=$2 AND ativa=true AND eliminado_em IS NULL`,
         [dto.filialId, actor.escolaId],
       );
@@ -228,14 +243,14 @@ export class TurmasService {
       if (concessao) garantirEscopoEscrita(concessao, dto.filialId, false);
     }
     if (dto.categoriaId) {
-      const c = await m.query<any[]>(
+      const c = await m.query<{ id: string }[]>(
         `SELECT id FROM categoria_carta WHERE id=$1 AND escola_id=$2 AND ativa=true AND eliminado_em IS NULL`,
         [dto.categoriaId, actor.escolaId],
       );
       if (!c.length) throw new NotFoundException('Categoria não encontrada');
     }
     if (dto.instrutorResponsavelId) {
-      const i = await m.query<any[]>(
+      const i = await m.query<{ id: string; filialId: string }[]>(
         `SELECT id,filial_id AS "filialId" FROM instrutor WHERE id=$1 AND escola_id=$2 AND ativo=true AND funcao IN ('TEORICO','AMBOS') AND eliminado_em IS NULL`,
         [dto.instrutorResponsavelId, actor.escolaId],
       );
@@ -245,7 +260,7 @@ export class TurmasService {
         throw new UnprocessableEntityException('Instrutor de outra filial');
     }
     if (dto.curriculoId && dto.categoriaId) {
-      const cu = await m.query<any[]>(
+      const cu = await m.query<{ id: string }[]>(
         `SELECT id FROM curriculo WHERE id=$1 AND escola_id=$2 AND categoria_id=$3 AND ativo=true AND eliminado_em IS NULL`,
         [dto.curriculoId, actor.escolaId, dto.categoriaId],
       );
@@ -305,8 +320,13 @@ export class TurmasService {
         );
         await this.audit(m, actor, 'CRIAR', rows[0].id, dto);
         return { id: rows[0].id };
-      } catch (e: any) {
-        if (e?.code === '23505')
+      } catch (e: unknown) {
+        if (
+          typeof e === 'object' &&
+          e !== null &&
+          'code' in e &&
+          e.code === '23505'
+        )
           throw new ConflictException({
             codigo: 'TURMA_CODIGO_DUPLICADO',
             message: 'Código de turma já utilizado',
@@ -331,7 +351,15 @@ export class TurmasService {
       );
     return this.db.transaction(async (m) => {
       const atual = await this.own(id, actor, concessao, m, true);
-      const full = await m.query<any[]>(
+      const full = await m.query<
+        {
+          categoriaId: string;
+          curriculoId: string | null;
+          filialId: string;
+          horaInicio: string;
+          horaFim: string;
+        }[]
+      >(
         `SELECT categoria_id AS "categoriaId",curriculo_id AS "curriculoId",filial_id AS "filialId",to_char(hora_inicio,'HH24:MI') AS "horaInicio",to_char(hora_fim,'HH24:MI') AS "horaFim" FROM turma WHERE id=$1`,
         [id],
       );
@@ -348,9 +376,11 @@ export class TurmasService {
           ...dto,
           categoriaId: dto.categoriaId ?? atual.categoriaId,
           filialId: dto.filialId ?? atual.filialId,
-          curriculoId: dto.curriculoId ?? full[0].curriculoId,
+          curriculoId: dto.curriculoId ?? full[0].curriculoId ?? undefined,
           instrutorResponsavelId:
-            dto.instrutorResponsavelId ?? atual.instrutorResponsavelId,
+            dto.instrutorResponsavelId ??
+            atual.instrutorResponsavelId ??
+            undefined,
         },
         actor,
         concessao?.escopo === 'PROPRIO' ? undefined : concessao,
@@ -392,7 +422,8 @@ export class TurmasService {
         local: 'local',
         observacoes: 'observacoes',
       };
-      const entries = Object.entries(dto).filter(
+      const updates: Record<string, unknown> = { ...dto };
+      const entries = Object.entries(updates).filter(
         ([k, v]) => k in map && v !== undefined,
       );
       if (dto.dataInicio)
@@ -407,8 +438,13 @@ export class TurmasService {
           `UPDATE turma SET ${set},atualizado_em=now() WHERE id=$${values.length + 1} AND escola_id=$${values.length + 2}`,
           [...values, id, actor.escolaId],
         );
-      } catch (e: any) {
-        if (e?.code === '23505')
+      } catch (e: unknown) {
+        if (
+          typeof e === 'object' &&
+          e !== null &&
+          'code' in e &&
+          e.code === '23505'
+        )
           throw new ConflictException({
             codigo: 'TURMA_CODIGO_DUPLICADO',
             message: 'Código de turma já utilizado',
@@ -497,7 +533,7 @@ export class TurmasService {
       `SELECT count(*) AS total FROM matricula_turma mt WHERE mt.turma_id=$1 AND mt.escola_id=$2 AND mt.saida_em IS NULL`,
       [id, actor.escolaId],
     );
-    const data = await this.db.query<any[]>(
+    const data = await this.db.query<Record<string, unknown>[]>(
       `SELECT mt.matricula_id AS "matriculaId",m.codigo AS "matriculaCodigo",m.estado AS "matriculaEstado",s.id AS "estudanteId",s.nome_completo AS "nomeCompleto",s.numero AS "numero",mt.entrada_em AS "entradaEm" FROM matricula_turma mt JOIN matricula m ON m.id=mt.matricula_id JOIN estudante s ON s.id=m.estudante_id WHERE mt.turma_id=$1 AND mt.escola_id=$2 AND mt.saida_em IS NULL ORDER BY s.nome_completo,s.id LIMIT $3 OFFSET $4`,
       [id, actor.escolaId, q.limit, (q.page - 1) * q.limit],
     );
@@ -520,7 +556,9 @@ export class TurmasService {
         codigo: 'TURMA_ESTADO_INVALIDO',
         message: 'Turma não aceita inscrições',
       });
-    const mat = await m.query<any[]>(
+    const mat = await m.query<
+      { id: string; categoriaId: string; filialId: string; estado: string }[]
+    >(
       `SELECT id,categoria_id AS "categoriaId",filial_id AS "filialId",estado FROM matricula WHERE id=$1 AND escola_id=$2 AND eliminado_em IS NULL FOR UPDATE`,
       [matriculaId, actor.escolaId],
     );
@@ -533,7 +571,7 @@ export class TurmasService {
         message: 'Categoria incompatível',
       });
     if (concessao) garantirEscopoEscrita(concessao, mat[0].filialId, false);
-    const atual = await m.query<any[]>(
+    const atual = await m.query<{ id: string }[]>(
       `SELECT id FROM matricula_turma WHERE matricula_id=$1 AND saida_em IS NULL`,
       [matriculaId],
     );
@@ -579,7 +617,7 @@ export class TurmasService {
   ) {
     return this.db.transaction(async (m) => {
       await this.own(id, actor, concessao, m, true);
-      const rows = await m.query<any[]>(
+      const rows = await m.query<{ id: string }[]>(
         `UPDATE matricula_turma SET saida_em=GREATEST(entrada_em,CURRENT_DATE),motivo_saida=$1 WHERE turma_id=$2 AND matricula_id=$3 AND escola_id=$4 AND saida_em IS NULL RETURNING id`,
         [motivo ?? 'REMOVIDA', id, matriculaId, actor.escolaId],
       );
@@ -606,7 +644,7 @@ export class TurmasService {
       // Lock both rows in a stable order to avoid deadlocks between simultaneous transfers.
       for (const turmaId of [id, destinoId].sort())
         await this.own(turmaId, actor, concessao, m, true);
-      const atual = await m.query<any[]>(
+      const atual = await m.query<{ id: string }[]>(
         `SELECT id FROM matricula_turma WHERE turma_id=$1 AND matricula_id=$2 AND escola_id=$3 AND saida_em IS NULL`,
         [id, matriculaId, actor.escolaId],
       );
@@ -637,7 +675,7 @@ export class TurmasService {
       `SELECT count(*) AS total FROM aula_teorica WHERE turma_id=$1 AND escola_id=$2`,
       [id, actor.escolaId],
     );
-    const data = await this.db.query<any[]>(
+    const data = await this.db.query<Record<string, unknown>[]>(
       `SELECT id,turma_id AS "turmaId",instrutor_id AS "instrutorId",modulo_id AS "moduloId",data,to_char(hora_inicio,'HH24:MI') AS "horaInicio",to_char(hora_fim,'HH24:MI') AS "horaFim",tema,sala,estado,observacoes FROM aula_teorica WHERE turma_id=$1 AND escola_id=$2 ORDER BY data,hora_inicio,id LIMIT $3 OFFSET $4`,
       [id, actor.escolaId, q.limit, (q.page - 1) * q.limit],
     );
